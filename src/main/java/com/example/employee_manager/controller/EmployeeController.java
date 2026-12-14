@@ -1,76 +1,108 @@
+
 package com.example.employee_manager.controller;
 
 import com.example.employee_manager.model.Employee;
 import com.example.employee_manager.service.EmployeeService;
 import com.example.employee_manager.service.EmployeeService.DuplicateEmailException;
-import jakarta.validation.Valid;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
-import org.springframework.validation.BindingResult;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import com.example.employee_manager.service.EmployeeService.EmployeeNotFoundException;
 
-@Controller
+import jakarta.validation.Valid;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/employees")
+@CrossOrigin(origins = {
+        "http://localhost:5173",
+        "http://localhost:5174"
+})
 public class EmployeeController {
+
     private final EmployeeService service;
 
-    public EmployeeController(EmployeeService service) { this.service = service; }
-
-    @GetMapping("/")
-    public String home() { return "redirect:/employees"; }
-
-    @GetMapping("/employees")
-    public String list(@RequestParam(required = false) String keyword, Model model) {
-        model.addAttribute("employees", service.findAll(keyword));
-        model.addAttribute("employee", new Employee());
-        model.addAttribute("keyword", keyword == null ? "" : keyword);
-        return "employees";
+    public EmployeeController(EmployeeService service) {
+        this.service = service;
     }
 
-    @PostMapping("/employees")
-    public String create(@Valid @ModelAttribute("employee") Employee employee,
-                         BindingResult result, Model model, RedirectAttributes redirect) {
-        if (result.hasErrors()) {
-            model.addAttribute("employees", service.findAll(null));
-            model.addAttribute("keyword", "");
-            return "employees";
-        }
-        try {
-            service.create(employee);
-        } catch (DuplicateEmailException ex) {
-            result.rejectValue("email", "duplicate", ex.getMessage());
-            model.addAttribute("employees", service.findAll(null));
-            model.addAttribute("keyword", "");
-            return "employees";
-        }
-        redirect.addFlashAttribute("successMessage", "Employee saved successfully.");
-        return "redirect:/employees";
+    // Get all employees
+    @GetMapping
+    public List<Employee> getAllEmployees(
+            @RequestParam(required = false) String keyword) {
+        return service.findAll(keyword);
     }
 
-    @GetMapping("/employees/{id}/edit")
-    public String edit(@PathVariable Long id, Model model) {
-        model.addAttribute("employee", service.findById(id));
-        return "edit-employee";
+    // Get employee by ID
+    @GetMapping("/{id}")
+    public Employee getEmployeeById(@PathVariable Long id) {
+        return service.findById(id);
     }
 
-    @PostMapping("/employees/{id}/update")
-    public String update(@PathVariable Long id, @Valid @ModelAttribute("employee") Employee employee,
-                         BindingResult result, Model model, RedirectAttributes redirect) {
-        if (result.hasErrors()) return "edit-employee";
-        try {
-            service.update(id, employee);
-        } catch (DuplicateEmailException ex) {
-            result.rejectValue("email", "duplicate", ex.getMessage());
-            return "edit-employee";
-        }
-        redirect.addFlashAttribute("successMessage", "Employee updated successfully.");
-        return "redirect:/employees";
+    // Add employee
+    @PostMapping
+    public ResponseEntity<Employee> createEmployee(
+            @Valid @RequestBody Employee employee) {
+
+        Employee savedEmployee = service.create(employee);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(savedEmployee);
     }
 
-    @PostMapping("/employees/{id}/delete")
-    public String delete(@PathVariable Long id, RedirectAttributes redirect) {
+    // Update employee
+    @PutMapping("/{id}")
+    public Employee updateEmployee(
+            @PathVariable Long id,
+            @Valid @RequestBody Employee employee) {
+
+        return service.update(id, employee);
+    }
+
+    // Delete employee
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteEmployee(@PathVariable Long id) {
+
         service.delete(id);
-        redirect.addFlashAttribute("successMessage", "Employee deleted successfully.");
-        return "redirect:/employees";
+
+        return ResponseEntity.noContent().build();
+    }
+
+    // Handle employee not found
+    @ExceptionHandler(EmployeeNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleNotFound(
+            EmployeeNotFoundException ex) {
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("message", ex.getMessage()));
+    }
+
+    // Handle duplicate email
+    @ExceptionHandler(DuplicateEmailException.class)
+    public ResponseEntity<Map<String, String>> handleDuplicateEmail(
+            DuplicateEmailException ex) {
+
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("message", ex.getMessage()));
+    }
+
+    // Handle validation errors
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, String>> handleValidationErrors(
+            MethodArgumentNotValidException ex) {
+
+        Map<String, String> errors = new HashMap<>();
+
+        ex.getBindingResult().getFieldErrors().forEach(error ->
+                errors.put(error.getField(), error.getDefaultMessage())
+        );
+
+        return ResponseEntity.badRequest().body(errors);
     }
 }
